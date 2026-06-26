@@ -1,0 +1,3 @@
+sudo mkdir -p /mnt/ewf
+sudo ewfmount Project_08-1_Partition_Recovery.E01 /mnt/ewf
+ls /mnt/ewf

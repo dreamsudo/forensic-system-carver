@@ -1,0 +1,57 @@
+I created a full automated test harness in the canvas as:
+
+runner_system_test_harness.py
+
+What it is built to do:
+	•	test run.py as a black box
+	•	automate multiple interactive scenarios
+	•	fake external tools safely with mock commands
+	•	capture stdout, stderr, exit code, duration, and runner logs
+	•	generate JSON and Markdown reports
+	•	flag recurring issues that matter for fixing run.py
+	•	support iterative reruns after every change
+
+What it specifically helps diagnose:
+	•	existing mount handling
+	•	remount / unmount verification problems
+	•	invalid mount directory input handling
+	•	config dashboard behavior
+	•	unchanged-config reporting
+	•	workflow launch visibility
+	•	workflow failure propagation
+	•	dry-run behavior
+	•	mount-only mode
+	•	skip-mount mode
+
+Output files it generates:
+	•	test_results/runner_test_report.json
+	•	test_results/runner_test_summary.md
+	•	per-scenario logs under:
+	•	test_results/scenarios/<scenario_name>/stdout.txt
+	•	test_results/scenarios/<scenario_name>/stderr.txt
+
+How to use it:
+
+python3 runner_system_test_harness.py
+
+To test a different runner filename:
+
+python3 runner_system_test_harness.py --runner psypherlabs_forensic_runner.py
+
+To use the real forensic_platform.py instead of the stub workflow:
+
+python3 runner_system_test_harness.py --use-real-forensic-platform
+
+Important note:
+this harness assumes your runner can run in a controlled test environment. If run.py hard-requires real root via os.geteuid() and does not honor a test-mode environment variable, some scenarios may fail immediately. That failure is still useful signal, but the next improvement would be to make run.py support a safe harness mode, such as:
+
+if os.environ.get("HARNESS_TEST_MODE") == "1":
+    # skip root enforcement or simulate it
+
+Best next step:
+run this harness once, then use the generated report to identify the highest-frequency failures in run.py, especially around:
+	•	live workflow launch output
+	•	mount verification
+	•	invalid mount-dir validation
+	•	duplicate mount reporting
+	•	banner rendering

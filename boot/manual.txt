@@ -1,0 +1,848 @@
+User Manual: Forensic Platform
+
+Overview
+
+Forensic Platform is a command line digital forensics pipeline for working with disk images and hostile evidence in a controlled, auditable way.
+
+It supports:
+	•	case config creation
+	•	source evidence hashing
+	•	raw byte scanning for target strings
+	•	partition discovery
+	•	filesystem scraping with Sleuth Kit tools
+	•	signature-based file carving
+	•	simple NTFS MFT record review
+	•	media profiling and match ranking
+	•	resumable execution with checkpoints
+	•	audit logging and report generation
+
+This manual explains how to install it, configure it, run it, resume a stopped case, read the output, and troubleshoot common issues.
+
+⸻
+
+1. Requirements
+
+Python
+
+You need:
+	•	Python 3.12 or newer
+	•	pip
+	•	make
+
+External forensic tools
+
+This platform expects these system tools to be installed and available in PATH:
+	•	mmls
+	•	fls
+	•	tsk_recover
+	•	fsstat
+
+These are typically provided by The Sleuth Kit.
+
+Python packages
+
+Installed automatically from pyproject.toml:
+	•	Pillow
+	•	pyyaml
+	•	pydantic
+
+Development tools for testing and linting:
+	•	pytest
+	•	ruff
+	•	mypy
+	•	black
+
+⸻
+
+2. Repository Layout
+
+After bootstrap, the main repository looks like this:
+
+forensic-platform/
+├── pyproject.toml
+├── Makefile
+├── .gitignore
+├── README.md
+├── SECURITY.md
+├── configs/
+│   └── default.yaml
+├── docs/
+│   └── architecture.md
+├── src/
+│   └── forensic_platform/
+├── tests/
+
+Important directories created during execution:
+
+forensic_output/<case_name>_<timestamp>/
+├── state.json
+├── cfg/
+├── rpt/
+├── meta/
+├── ext/
+├── carve/
+└── ctx/
+
+
+⸻
+
+3. Installation
+
+From the project root:
+
+make install
+
+This runs:
+
+pip install -e .[dev]
+
+That installs the package in editable mode and includes test and lint tools.
+
+⸻
+
+4. Verify Installation
+
+Run the tests:
+
+make test
+
+Run linting:
+
+make lint
+
+If the package installed correctly, you should also be able to run:
+
+forensic-platform --help
+
+You should see the available subcommands:
+	•	init
+	•	run
+	•	resume
+
+⸻
+
+5. Security Guidance
+
+This tool processes hostile data. Follow these rules:
+	•	Do not run as root unless raw device access absolutely requires it.
+	•	Prefer working on a copy of the evidence image.
+	•	Keep evidence mounted read-only.
+	•	Run inside an isolated analysis workstation or lab VM.
+	•	Do not open recovered files directly on your host without containment.
+	•	Review carved and extracted content carefully before using other tools on it.
+
+The code uses subprocess argument lists and does not use shell=True, which reduces command injection risk.
+
+⸻
+
+6. Create a New Case Configuration
+
+Generate a starter config:
+
+forensic-platform init -o configs/my_case.yaml
+
+This creates a YAML config file you can edit.
+
+Example:
+
+case_name: "standard_investigation"
+output_root: "forensic_output"
+image_path: "/path/to/evidence.dd"
+targets:
+  - "Surveil-westparkinglot08.jpg"
+fallback_sector_offsets: [0, 2048]
+sector_size: 512
+chunk_size: 8388608
+carve_max_size: 26214400
+ntfs_record_size: 1024
+carve_signatures:
+  - extension: "jpg"
+    starts: ["ffd8ffe0", "ffd8ffe1", "ffd8ffe8"]
+    end: "ffd9"
+  - extension: "pdf"
+    starts: ["25504446"]
+    end: "0a25454f46"
+  - extension: "zip"
+    starts: ["504b0304"]
+    end: "504b0506"
+
+
+⸻
+
+7. Configuration Reference
+
+case_name
+
+Human-readable name for the investigation.
+
+Example:
+
+case_name: "parking_lot_incident"
+
+This becomes part of the output directory name.
+
+output_root
+
+Root folder where all case results are written.
+
+Example:
+
+output_root: "forensic_output"
+
+image_path
+
+Path to the disk image or evidence file.
+
+Example:
+
+image_path: "/evidence/case01.dd"
+
+This must exist before running.
+
+targets
+
+List of strings to search for in the raw image.
+
+The raw scanner searches each target as:
+	•	ASCII
+	•	UTF-16LE
+
+Example:
+
+targets:
+  - "Surveil-westparkinglot08.jpg"
+  - "confidential"
+  - "john_doe"
+
+fallback_sector_offsets
+
+Sector offsets to try if automatic partition discovery is incomplete or fails.
+
+Example:
+
+fallback_sector_offsets: [0, 2048]
+
+sector_size
+
+Used when converting sector offsets into byte offsets.
+
+Default:
+
+sector_size: 512
+
+chunk_size
+
+Streaming read size used for scanning and carving.
+
+Default:
+
+chunk_size: 8388608
+
+This is 8 MiB.
+
+carve_max_size
+
+Maximum size of a carved file candidate.
+
+Default:
+
+carve_max_size: 26214400
+
+This is 25 MiB.
+
+ntfs_record_size
+
+Expected NTFS MFT record size.
+
+Default:
+
+ntfs_record_size: 1024
+
+carve_signatures
+
+List of file signatures for carving.
+
+Each entry contains:
+	•	extension
+	•	starts
+	•	end
+
+Example:
+
+carve_signatures:
+  - extension: "jpg"
+    starts: ["ffd8ffe0", "ffd8ffe1", "ffd8ffe8"]
+    end: "ffd9"
+
+
+⸻
+
+8. Running an Investigation
+
+After editing the config:
+
+forensic-platform run -c configs/my_case.yaml
+
+Expected pipeline flow:
+	1.	initialize case
+	2.	validate environment tools
+	3.	hash evidence
+	4.	raw scan for target strings
+	5.	discover partitions and scrape filesystems
+	6.	carve files using signatures
+	7.	review nearby NTFS MFT records
+	8.	profile media and rank likely matches
+	9.	generate reports
+
+Console output will look similar to:
+
+[*] Initializing Case: parking_lot_incident
+[*] Hashing Evidence...
+[*] Phase 1: Raw Scanning...
+[*] Phase 2: Filesystem Scraping...
+[*] Phase 3: Carving & Validation...
+[*] Phase 4: NTFS Record Review...
+[*] Phase 5: Profiling & Ranking...
+[*] Phase 6: Reporting...
+[+] Complete. Output saved to: forensic_output/parking_lot_incident_20260325T120000Z
+
+
+⸻
+
+9. Resume a Stopped Case
+
+If the process stops or fails after creating state.json, resume using:
+
+forensic-platform resume -s forensic_output/my_case_123/state.json
+
+The platform checks completed_phases in the state file and skips finished phases.
+
+This lets you continue a long-running case without repeating completed work.
+
+⸻
+
+10. Output Structure
+
+Inside each case directory:
+
+state.json
+
+Stores current case state, findings, partitions, hashes, and completed phases.
+
+Example contents include:
+	•	case name
+	•	image path
+	•	hashes
+	•	completed phases
+	•	findings
+	•	partition offsets
+
+cfg/
+
+Reserved config area for case-related configuration artifacts.
+
+rpt/
+
+Report directory. Usually contains:
+	•	audit.jsonl
+	•	manifest.json
+	•	raw_hits.csv
+	•	carved.csv
+	•	ntfs_records.csv
+	•	rankings.csv
+	•	report.md
+
+meta/
+
+Stores extracted NTFS MFT record binary samples.
+
+ext/
+
+Files recovered by tsk_recover.
+
+carve/
+
+Signature-carved files that passed validation.
+
+ctx/
+
+Context windows around raw target hits.
+
+⸻
+
+11. Understanding Each Phase
+
+Phase 0: Environment Validation
+
+The code checks for:
+	•	mmls
+	•	fls
+	•	tsk_recover
+	•	fsstat
+
+If any are missing, execution stops.
+
+Common failure:
+
+RuntimeError: Missing required forensic tools: ['mmls', 'tsk_recover']
+
+Fix by installing The Sleuth Kit and ensuring the tools are in PATH.
+
+⸻
+
+Phase 1: Evidence Hashing
+
+The evidence file is hashed with:
+	•	MD5
+	•	SHA256
+
+Why this matters:
+	•	documents evidence identity
+	•	supports repeatability
+	•	provides chain-of-custody style verification
+
+Results are stored in state and audit logs.
+
+⸻
+
+Phase 2: Raw Scanning
+
+The raw scanner searches the image for configured target strings in:
+	•	ASCII
+	•	UTF-16LE
+
+For every hit, it records:
+	•	absolute offset
+	•	matched target
+	•	encoding
+	•	a context file path
+
+Context files are stored in ctx/.
+
+Use this when you know filenames, keywords, user names, or marker strings that may appear in raw disk data.
+
+⸻
+
+Phase 3: Filesystem Scraping
+
+The scraper tries to identify partitions using mmls.
+
+If discovery fails, it tries configured fallback offsets using fsstat.
+
+Then it runs:
+
+tsk_recover -e -o <offset> <image> <ext_dir>
+
+Recovered files are placed in ext/.
+
+This is useful when the filesystem is still readable enough for Sleuth Kit extraction.
+
+⸻
+
+Phase 4: File Carving
+
+The carver reads the raw image and searches for configured signatures.
+
+For each candidate:
+	•	find a start signature
+	•	search forward for an end signature
+	•	write the blob to carve/
+	•	validate it
+	•	keep valid files
+	•	delete false positives
+
+Built-in validation behavior:
+	•	image types: checked with Pillow
+	•	zip: magic header check
+	•	pdf: %PDF header check
+	•	unknown types: accepted
+
+Use carving when the filesystem is damaged or files are deleted but content remains in slack or unallocated space.
+
+⸻
+
+Phase 5: NTFS Record Review
+
+For each raw hit, the NTFS reviewer:
+	•	uses the first discovered partition as NTFS start
+	•	aligns offsets to likely record boundaries
+	•	inspects nearby 1024-byte record candidates
+	•	parses FILE records
+	•	extracts basic fields such as:
+	•	sequence
+	•	link count
+	•	allocation flag
+	•	directory flag
+	•	filename
+	•	resident data indicator
+
+Recovered record binaries are written to meta/.
+
+This is useful for finding metadata around filenames or content-related hits.
+
+⸻
+
+Phase 6: Profiling and Ranking
+
+The media profiler computes metadata for images such as:
+	•	file size
+	•	width
+	•	height
+	•	average hash
+	•	camera make and model if EXIF exists
+
+The ranker compares carved files against recovered files and scores likely matches based on:
+	•	exact size match
+	•	width match
+	•	perceptual hash similarity
+
+The ranking results are saved in rankings.csv.
+
+This helps correlate carved artifacts to filesystem-recovered images.
+
+⸻
+
+Phase 7: Reporting
+
+The report generator creates:
+	•	manifest.json
+	•	one CSV file per findings category
+	•	report.md
+
+The markdown report includes a quick summary:
+	•	image path
+	•	raw hits count
+	•	carved files count
+	•	NTFS records count
+
+⸻
+
+12. Reading the Audit Log
+
+The audit log is stored as JSON lines:
+
+rpt/audit.jsonl
+
+Each line contains a structured event with fields like:
+	•	seq
+	•	timestamp_utc
+	•	actor
+	•	event_type
+	•	payload
+
+Example:
+
+{"seq":1,"timestamp_utc":"2026-03-25T12:00:00+00:00","actor":"EvidenceManager","event_type":"HASH_START","payload":{"target":"/evidence/case01.dd"}}
+
+This provides a defensible timeline of what the platform did.
+
+⸻
+
+13. Common Usage Examples
+
+Example A: Basic image investigation
+
+Create config:
+
+forensic-platform init -o configs/case01.yaml
+
+Edit it:
+
+case_name: "case01"
+output_root: "forensic_output"
+image_path: "/evidence/case01.dd"
+targets:
+  - "invoice.pdf"
+  - "secret.jpg"
+
+Run:
+
+forensic-platform run -c configs/case01.yaml
+
+Review:
+
+forensic_output/case01_<timestamp>/
+
+
+⸻
+
+Example B: Resume a case after interruption
+
+forensic-platform resume -s forensic_output/case01_20260325T120000Z/state.json
+
+
+⸻
+
+Example C: Add extra carving types
+
+Add a PNG signature:
+
+carve_signatures:
+  - extension: "png"
+    starts: ["89504e470d0a1a0a"]
+    end: "49454e44ae426082"
+
+Then rerun on a fresh case config.
+
+⸻
+
+14. Troubleshooting
+
+Problem: command not found
+
+Example:
+
+forensic-platform: command not found
+
+Fix:
+	•	ensure installation succeeded
+	•	use the correct Python environment
+	•	activate your virtual environment
+	•	rerun make install
+
+⸻
+
+Problem: missing forensic tools
+
+Example:
+
+RuntimeError: Missing required forensic tools: ['mmls', 'fsstat']
+
+Fix:
+	•	install The Sleuth Kit
+	•	confirm tools are in PATH
+	•	test with:
+
+which mmls
+which fsstat
+which tsk_recover
+
+
+⸻
+
+Problem: evidence not found
+
+Example:
+
+FileNotFoundError: Evidence not found: /path/to/evidence.dd
+
+Fix:
+	•	correct image_path
+	•	verify permissions
+	•	verify mount path or copied image location
+
+⸻
+
+Problem: no raw hits
+
+Possible causes:
+	•	targets are wrong
+	•	string does not exist in image
+	•	encoding differs from ASCII or UTF-16LE
+	•	file content is compressed or encrypted
+
+Fixes:
+	•	try more target variants
+	•	search shorter substrings
+	•	add alternate filenames or keywords
+
+⸻
+
+Problem: no partitions discovered
+
+Possible causes:
+	•	corrupted partition table
+	•	unsupported layout
+	•	wrong image type
+	•	missing Sleuth Kit output parsing match
+
+Fixes:
+	•	set or expand fallback_sector_offsets
+	•	manually validate offsets with mmls and fsstat
+	•	confirm sector size assumptions
+
+⸻
+
+Problem: carving returns few or no files
+
+Possible causes:
+	•	signature list too narrow
+	•	end markers not present in a contiguous region
+	•	file fragmentation
+	•	carve_max_size too small
+
+Fixes:
+	•	add more signatures
+	•	increase carve_max_size
+	•	test with a known sample image
+	•	understand that fragmented files may not carve cleanly
+
+⸻
+
+Problem: validation drops carved files
+
+This is expected when a blob matches a header but is not a valid full file.
+
+Fixes:
+	•	inspect the image manually
+	•	add custom validators for new file types
+	•	improve signature definitions
+
+⸻
+
+Problem: tests fail on import
+
+Possible causes:
+	•	package not installed in editable mode
+	•	wrong Python version
+	•	working from the wrong directory
+
+Fixes:
+
+make install
+make test
+python --version
+
+Ensure Python is 3.12 or newer.
+
+⸻
+
+15. How to Examine Results
+
+A practical review workflow:
+	1.	open rpt/report.md for summary
+	2.	inspect rpt/manifest.json for full state
+	3.	review rpt/audit.jsonl for action history
+	4.	inspect rpt/raw_hits.csv to see where targets were found
+	5.	inspect ctx/ hit context files
+	6.	inspect carve/ for validated carved artifacts
+	7.	inspect ext/ for Sleuth Kit recovered files
+	8.	inspect meta/ for NTFS record artifacts
+	9.	inspect rpt/rankings.csv for likely carved-to-recovered matches
+
+⸻
+
+16. Development and Extension
+
+Run tests
+
+make test
+
+Run linting
+
+make lint
+
+Clean caches and build artifacts
+
+make clean
+
+Add a custom plugin
+
+There is a base plugin interface:
+
+from abc import ABC, abstractmethod
+from typing import Any, Dict
+
+class AnalyzerPlugin(ABC):
+    @abstractmethod
+    def analyze(self, file_path: str) -> Dict[str, Any]:
+        pass
+
+You can extend the project by adding analyzers under src/forensic_platform/plugins/.
+
+⸻
+
+17. Important Limitations
+
+This platform is useful, but it is not a complete forensic suite.
+
+Current limitations include:
+	•	no timeline reconstruction
+	•	no registry parsing
+	•	no browser artifact parsing
+	•	no advanced filesystem abstraction
+	•	no fragmented file reassembly
+	•	no full NTFS attribute parser
+	•	limited file validation logic
+	•	basic report generation only
+	•	ranking currently focused on image-style media comparisons
+
+⸻
+
+18. Recommended Workflow
+
+For best results:
+	1.	hash and preserve the original evidence outside the tool as well
+	2.	work on a verified copy
+	3.	start with a narrow target list
+	4.	confirm partition offsets manually if needed
+	5.	review both carved and recovered data
+	6.	preserve the case directory as part of your record
+	7.	export or archive audit.jsonl, manifest.json, and reports with your case notes
+
+⸻
+
+19. Quick Start
+
+cd forensic-platform
+make install
+forensic-platform init -o configs/my_case.yaml
+
+Edit configs/my_case.yaml, then run:
+
+forensic-platform run -c configs/my_case.yaml
+
+If interrupted:
+
+forensic-platform resume -s forensic_output/<case_dir>/state.json
+
+Run tests:
+
+make test
+
+
+⸻
+
+20. Minimal Example Session
+
+cd forensic-platform
+make install
+forensic-platform init -o configs/demo.yaml
+
+Edit configs/demo.yaml:
+
+case_name: "demo_case"
+output_root: "forensic_output"
+image_path: "/evidence/demo.dd"
+targets:
+  - "Surveil-westparkinglot08.jpg"
+fallback_sector_offsets: [0, 2048]
+sector_size: 512
+chunk_size: 8388608
+carve_max_size: 26214400
+ntfs_record_size: 1024
+carve_signatures:
+  - extension: "jpg"
+    starts: ["ffd8ffe0", "ffd8ffe1", "ffd8ffe8"]
+    end: "ffd9"
+  - extension: "pdf"
+    starts: ["25504446"]
+    end: "0a25454f46"
+  - extension: "zip"
+    starts: ["504b0304"]
+    end: "504b0506"
+
+Run:
+
+forensic-platform run -c configs/demo.yaml
+
+Then inspect:
+
+ls forensic_output
+ls forensic_output/demo_case_*/rpt
+cat forensic_output/demo_case_*/rpt/report.md
+
+
+⸻
+
+If you want, I can also turn this into a polished USER_MANUAL.md file ready to drop into the repository.

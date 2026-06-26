@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forensic-platform"
+version = "2.0.0"
+description = "Industry-grade digital forensics investigation platform"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "Pillow>=10.0.0",
+    "pyyaml>=6.0.1",
+    "pydantic>=2.4.0"
+]
+
+[project.scripts]
+forensic-platform = "forensic_platform.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "mypy", "black"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.mypy]
+strict = true
+ignore_missing_imports = true

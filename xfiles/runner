@@ -1,0 +1,5 @@
+sudo mkdir -p /mnt/ewf
+sudo ewfmount Project_08-1_Partition_Recovery.E01 /mnt/ewf
+sudo ls /mnt/ewf   # should show: ewf1
+sudo python3 forensic_platform.py -c config.json
+

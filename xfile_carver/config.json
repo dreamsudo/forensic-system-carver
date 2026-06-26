@@ -1,0 +1,24 @@
+{
+  "case_name": "lab3_investigation",
+  "output_root": "forensic_output",
+  "image_path": "Project_08-1_Partition_Recovery.E01",
+  "resume_manifest": "",
+  "targets": [
+    "Surveil-westparkinglot08.jpg",
+    "Surveil-westparkinglot08.jpg:Zone.Identifier",
+    "f0003377.mft",
+    "f0006902.mft"
+  ],
+  "fallback_sector_offsets": [0, 2048],
+  "sector_size": 512,
+  "chunk_size": 8388608,
+  "carve_max_size": 26214400,
+  "ntfs_record_size": 1024,
+  "carve_signatures": [
+    {
+      "extension": "jpg",
+      "starts": ["ffd8ffe0", "ffd8ffe1", "ffd8ffe8"],
+      "end": "ffd9"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+uname -a
+uname -a > ~/my.log
+
+pwd
+
+ls
+ls -l
+ls -la
+
+echo "" >> ~/my.log
+echo "Full listing:" >> ~/my.log
+ls -la >> ~/my.log
+
+cat ~/my.log
+
+ip addr
+ip addr -a
+
+cd /
+pwd
+ls -l
+
+clear
+cd
+pwd
+ls -l
+
+whoami
+
+sudo cat /etc/passwd
+
+USERNAME=$(whoami)
+cat /etc/passwd | grep $USERNAME
+
+cat /etc/passwd >> ~/my.log
+
+ls -l /etc/shadow || sudo ls -l /etc/shadow
+
+sudo cat /etc/shadow
+
+sudo cat /etc/shadow | grep $USERNAME >> ~/my.log
+
+exit

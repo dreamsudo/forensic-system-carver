@@ -1,0 +1,20 @@
+case_name: "standard_investigation"
+output_root: "forensic_output"
+image_path: "/home/chris/Documents/lab3_terminal/alpha/boot/Project_08-1_Partition_Recovery.E01"
+targets:
+  - "Surveil-westparkinglot08.jpg"
+fallback_sector_offsets: [0, 2048]
+sector_size: 512
+chunk_size: 8388608
+carve_max_size: 26214400
+ntfs_record_size: 1024
+carve_signatures:
+  - extension: "jpg"
+    starts: ["ffd8ffe0", "ffd8ffe1", "ffd8ffe8"]
+    end: "ffd9"
+  - extension: "pdf"
+    starts: ["25504446"]
+    end: "0a25454f46"
+  - extension: "zip"
+    starts: ["504b0304"]
+    end: "504b0506"
